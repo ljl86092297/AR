@@ -13,7 +13,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 
 using namespace std;
 using namespace cv;
@@ -180,7 +180,7 @@ int main() {
     int32_t first_lat = 313286349;   // 固定的纬度 (度 * 10000000)
     int32_t first_lon = 1210414275;  // 固定的经度 (度 * 10000000)
     int32_t first_alt =  3752;        // 固定的高度 (米 * 1000)
-    AR2DK_1 ar2Dk(first_lat, first_lon, first_alt);
+    AR2DK ar2Dk(first_lat, first_lon, first_alt);
     ar2Dk.initparms("/home/huidacv02/ljl/code/AR/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/ljl/code/AR/intrinsics.txt");
 
     // 根据CSV中的图片名字来读取对应的图片

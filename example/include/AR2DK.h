@@ -68,13 +68,6 @@ private:
                      double& north, double& east, double& down);
 
     Eigen::Matrix3d R_cam2car;
-    // 相机光心在机体坐标系(前-右-下)下的位置, 单位 m。
-    // 与外参 yaml 的 t_n_b 一一对应, 读出来直接用, 不做任何符号转换。
-    // 投影公式里以减法出现: point_cam = R_b_c * (body_point - T_cam2car),
-    // 即把目标从"相对机体原点"换算成"相对相机光心"。符号只在公式里出现这一次。
-    // 等价关系(供对照 BA/Kalibr 的输出): T_cam2car = t_ic = -R_cam2car * t_ci。
-    // 文件里没有 t_n_b 时保留这里的默认值。
-    Eigen::Vector3d T_cam2car{0.4721, 0.0004, -0.1639};
     GeoPoint_AR home_;
     //内参和畸变系数
     cv::Mat K_;

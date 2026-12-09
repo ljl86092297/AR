@@ -2,23 +2,23 @@
 #include <fstream>
 #include <sstream>
 #include <vector>
+#include <list>
+#include <map>
 #include <string>
 #include <algorithm>
-#include <cstdlib>
-#include <map>
-#include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 #include <opencv2/highgui/highgui.hpp>
 #include <opencv2/videoio.hpp>
+#include <opencv2/video/tracking.hpp>
+#include "corner.h"
+#include "common.h"
+#include "AR2DK.h"
 
 using namespace std;
 using namespace cv;
-
-static const int IMG_W = 1280;
-static const int IMG_H = 720;
 
 bool fileExists(const string& filename) {
     ifstream file(filename);
@@ -42,31 +42,23 @@ static vector<string> split(const string& s, char delimiter) {
     return tokens;
 }
 
-struct PixelRow {
-    long long ts = 0;        // visualar_utctime
-    long long img_file_ts = 0; // image_filename：原始大图时间戳（ts 前 1 列）
-    float angle_v = 0;       // ts 后第 1 列
-    float angle_h = 0;       // ts 后第 2 列
-    float x1 = 0, y1 = 0;    // point 1
-    float x2 = 0, y2 = 0;    // point 2
-    int error1 = -1, error2 = -1;
+struct ARItem {
+    int ar_type = 0;
+    int draw_type = 0;
+    float center_x = 0.0f;
+    float center_y = 0.0f;
+    float border_x = 0.0f;
+    float border_y = 0.0f;
 };
 
-struct ImageFrame {
-    long long ts = 0;
-    string filename;
-    string path;
-};
-
-// test_matched.csv 中一行的目标像素点（dst_*）
-struct MatchedPoint {
-    float center_x = 0, center_y = 0;  // dst_center_x, dst_center_y
-    float border_x = 0, border_y = 0;  // dst_border_x, dst_border_y
-};
-
-// 读取 CSV，提取 visualar_utctime 与最后 4 个 ROI 坐标 (roi_x1,roi_y1,roi_x2,roi_y2)
-// 通过 header 名定位列索引，避免硬编码。
-int loadCSV(const string& filename, vector<PixelRow>& rows) {
+/**
+ * @brief 读取 yaokongqi.csv（parse_h265_sei_ar 的输出）
+ *
+ * 按 sys_ms 聚合为 { sys_ms -> [AR 项...] }。
+ * 空记录（ar_num == 0）也会插入空 vector，以便遍历图片时保留该帧。
+ */
+int loadARFromCSV(const string& filename,
+                  map<long long, vector<ARItem>>& sei_to_items) {
     if (!fileExists(filename)) {
         cerr << "错误：CSV 文件不存在: " << filename << endl;
         return 1;
@@ -78,215 +70,85 @@ int loadCSV(const string& filename, vector<PixelRow>& rows) {
     }
 
     string line;
-    if (!getline(csv_data, line)) {
-        cerr << "错误：CSV 为空: " << filename << endl;
-        return 1;
-    }
-    vector<string> header = split(line, ',');
-    int idx_ts = -1, idx_img_ts = -1, idx_angle_v = -1, idx_angle_h = -1;
-    for (size_t i = 0; i < header.size(); ++i) {
-        if (header[i] == "imu_utctime_interp") idx_ts = (int)i;
-        else if (header[i] == "image_filename") idx_img_ts = (int)i;
-        else if (header[i] == "angle_v") idx_angle_v = (int)i;
-        else if (header[i] == "angle_h") idx_angle_h = (int)i;
-    }
-    if (idx_ts < 0) {
-        cerr << "错误：CSV 缺少 imu_utctime_interp 列" << endl;
-        return 1;
-    }
-    // 像素坐标按数据行的最后 6 列定位：x1, y1, flag1, x2, y2, flag2（忽略 flag）
-    // header 与数据列数可能不对齐，所以这里用相对末尾的索引。
-
+    bool is_first_line = true;
     while (getline(csv_data, line)) {
+        if (is_first_line) { is_first_line = false; continue; }
         if (line.empty()) continue;
+
         vector<string> cols = split(line, ',');
-        if ((int)cols.size() < 6) continue;
-        if (idx_ts >= (int)cols.size()) continue;
-        int n = (int)cols.size();
+        if (cols.size() < 11) continue;
+
         try {
-            PixelRow r;
-            r.ts = stoll(cols[idx_ts]);
-            if (idx_img_ts >= 0 && idx_img_ts < n) {
-                try { r.img_file_ts = stoll(cols[idx_img_ts]); }
-                catch (const exception&) { r.img_file_ts = 0; }
+            long long sys_ms = stoll(cols[2]);
+            int ar_num       = stoi(cols[3]);
+            int item_index   = stoi(cols[4]);
+
+            if (sei_to_items.find(sys_ms) == sei_to_items.end()) {
+                sei_to_items[sys_ms] = vector<ARItem>();
             }
-            if (idx_angle_v >= 0 && idx_angle_v < n && !cols[idx_angle_v].empty())
-                r.angle_v = stof(cols[idx_angle_v]);
-            if (idx_angle_h >= 0 && idx_angle_h < n && !cols[idx_angle_h].empty())
-                r.angle_h = stof(cols[idx_angle_h]);
-            r.x1 = stof(cols[n - 6]);
-            r.y1 = stof(cols[n - 5]);
-            r.error1 = stoi(cols[n - 4]);
-            r.x2 = stof(cols[n - 3]);
-            r.y2 = stof(cols[n - 2]);
-            r.error2 = stoi(cols[n - 1]);
-            rows.push_back(r);
-        } catch (const exception&) {
-            continue;
-        }
-    }
-    csv_data.close();
 
-    // 按 image_filename(大图时间戳)排序，便于按图片时间戳二分查找
-    sort(rows.begin(), rows.end(),
-         [](const PixelRow& a, const PixelRow& b) { return a.img_file_ts < b.img_file_ts; });
-    return 0;
-}
+            if (ar_num == 0 || item_index < 0) continue;
+            if (cols[7].empty() || cols[8].empty()) continue;
 
-// 读取 img_1/test_matched.csv：
-//   image_timestamp 列即 img_1 目录下的图片文件名（<image_timestamp>.jpg）
-//   提取 dst_center_x/dst_center_y/dst_border_x/dst_border_y 作为绿色绘制点。
-// 一个 image_timestamp 可能对应多行，全部保存到 map 中。
-int loadMatchedCSV(const string& filename,
-                   map<long long, vector<MatchedPoint>>& matched) {
-    if (!fileExists(filename)) {
-        cerr << "警告：matched CSV 不存在，跳过绿色点绘制: " << filename << endl;
-        return 1;
-    }
-    ifstream csv_data(filename, ios::in);
-    if (!csv_data.is_open()) {
-        cerr << "警告：无法打开 matched CSV: " << filename << endl;
-        return 1;
-    }
-
-    string line;
-    if (!getline(csv_data, line)) {
-        cerr << "警告：matched CSV 为空: " << filename << endl;
-        return 1;
-    }
-    vector<string> header = split(line, ',');
-    int idx_img_ts = -1, idx_cx = -1, idx_cy = -1, idx_bx = -1, idx_by = -1;
-    for (size_t i = 0; i < header.size(); ++i) {
-        if (header[i] == "image_timestamp") idx_img_ts = (int)i;
-        else if (header[i] == "dst_center_x") idx_cx = (int)i;
-        else if (header[i] == "dst_center_y") idx_cy = (int)i;
-        else if (header[i] == "dst_border_x") idx_bx = (int)i;
-        else if (header[i] == "dst_border_y") idx_by = (int)i;
-    }
-    if (idx_img_ts < 0 || idx_cx < 0 || idx_cy < 0 || idx_bx < 0 || idx_by < 0) {
-        cerr << "警告：matched CSV 缺少必要列(image_timestamp/dst_center_*/dst_border_*)" << endl;
-        return 1;
-    }
-
-    int max_idx = max({idx_img_ts, idx_cx, idx_cy, idx_bx, idx_by});
-    while (getline(csv_data, line)) {
-        if (line.empty()) continue;
-        vector<string> cols = split(line, ',');
-        if ((int)cols.size() <= max_idx) continue;
-        try {
-            long long img_ts = stoll(cols[idx_img_ts]);
-            MatchedPoint mp;
-            mp.center_x = stof(cols[idx_cx]);
-            mp.center_y = stof(cols[idx_cy]);
-            mp.border_x = stof(cols[idx_bx]);
-            mp.border_y = stof(cols[idx_by]);
-            matched[img_ts].push_back(mp);
+            ARItem item;
+            item.ar_type   = cols[5].empty() ? 0 : stoi(cols[5]);
+            item.draw_type = cols[6].empty() ? 0 : stoi(cols[6]);
+            item.center_x  = stof(cols[7]);
+            item.center_y  = stof(cols[8]);
+            item.border_x  = cols[9].empty()  ? 0.0f : stof(cols[9]);
+            item.border_y  = cols[10].empty() ? 0.0f : stof(cols[10]);
+            sei_to_items[sys_ms].push_back(item);
         } catch (const exception&) {
             continue;
         }
     }
     csv_data.close();
     return 0;
-}
-
-// 用 image_filename(大图时间戳, img_file_ts) 匹配。
-// 优先取 >= ts 的较大一侧（避免在 ts 两侧来回抖动）；
-// 若不存在更大的，则退化到最大可用的较小一侧。
-static const PixelRow* findNearest(const vector<PixelRow>& rows, long long ts) {
-    if (rows.empty()) return nullptr;
-    auto it = lower_bound(rows.begin(), rows.end(), ts,
-        [](const PixelRow& a, long long v) { return a.img_file_ts < v; });
-    if (it != rows.end()) return &(*it);   // 大侧优先
-    return &rows.back();                   // 都比 ts 小：用最大那条
-}
-
-// 列出目录下的所有 jpg，按文件名（数值）升序返回
-static vector<ImageFrame> listImageFrames(const string& dir) {
-    vector<ImageFrame> out;
-    DIR* d = opendir(dir.c_str());
-    if (!d) {
-        cerr << "错误：无法打开图片目录: " << dir << endl;
-        return out;
-    }
-    struct dirent* ent;
-    while ((ent = readdir(d)) != nullptr) {
-        string name = ent->d_name;
-        if (name.size() < 5) continue;
-        if (name.substr(name.size() - 4) != ".jpg") continue;
-        string stem = name.substr(0, name.size() - 4);
-        size_t underscore = stem.rfind('_');
-        string timestamp_text = underscore == string::npos
-            ? stem : stem.substr(underscore + 1);
-        try {
-            ImageFrame frame;
-            frame.ts = stoll(timestamp_text);
-            frame.filename = name;
-            frame.path = dir + (dir.back() == '/' ? "" : "/") + name;
-            out.push_back(frame);
-        } catch (const exception&) {
-            continue;
-        }
-    }
-    closedir(d);
-    sort(out.begin(), out.end(), [](const ImageFrame& a, const ImageFrame& b) {
-        return a.ts < b.ts;
-    });
-    return out;
-}
-
-static const ImageFrame* findNearestFrame(const vector<ImageFrame>& frames,
-                                          long long ts) {
-    if (frames.empty()) return nullptr;
-    auto it = lower_bound(frames.begin(), frames.end(), ts,
-        [](const ImageFrame& frame, long long value) { return frame.ts < value; });
-    if (it == frames.begin()) return &(*it);
-    if (it == frames.end()) return &frames.back();
-    const ImageFrame& before = *(it - 1);
-    return (ts - before.ts <= it->ts - ts) ? &before : &(*it);
-}
-
-static inline bool inFrame(float x, float y) {
-    return x > 0 && x < IMG_W && y > 0 && y < IMG_H;
 }
 
 int main() {
-    cout << "=== 从 CSV 读取像素点（按图片时间戳匹配最近行）并绘制视频 ===" << endl;
+    cout << "=== 从 CSV 读取像素点并生成视频 + 保存绘制图片 ===" << endl;
 
-    string csv_path          = "/media/huidacv02/data1/27FishEYE_PTZ_three_lib/test_90_with_pixel_1113.result.csv";
-    string dataset_dir       = "/media/huidacv02/data1/AR/20261113/camvideo_sei_center_visualization_live/frames";
-    string output_image_dir  = "/media/huidacv02/data1/27FishEYE_PTZ_three_lib/test_90_with_pixel_1113_annotated_frames";
-    string output_video_path = "/media/huidacv02/data1/27FishEYE_PTZ_three_lib/test_90_with_pixel_1113_annotated.mp4";
+    // 输入/输出路径
+    string csv_path          = "/media/huidacv02/data1/AR/20260410/AR_1/yaokongqi.csv";
+    string dataset_dir       = "/media/huidacv02/data1/AR/20260410/AR_1/img";
+    string output_image_dir  = "/media/huidacv02/data1/AR/result/test_0410";
+    string output_video_path = "./test.mp4";
     double fps               = 30.0;
-    const long long max_match_dt_ms = 50;
 
+    // 确保输出图片目录存在
     ensureDir(output_image_dir);
 
-    vector<PixelRow> rows;
-    if (loadCSV(csv_path, rows) != 0) return 1;
-    cout << "CSV 有效行数: " << rows.size() << endl;
-    if (rows.empty()) return 1;
-
-    map<long long, vector<MatchedPoint>> matched;
-
-    vector<ImageFrame> image_frames = listImageFrames(dataset_dir);
-    cout << "图片数量: " << image_frames.size() << endl;
-    if (image_frames.empty()) return 1;
+    // 读取 CSV 聚合
+    map<long long, vector<ARItem>> sei_to_items;
+    if (loadARFromCSV(csv_path, sei_to_items) != 0) return 1;
+    cout << "CSV 中唯一 sys_ms 数量: " << sei_to_items.size() << endl;
 
     VideoWriter video_writer;
     bool video_initialized = false;
     int frame_width = 0, frame_height = 0;
     int frame_count = 0;
 
-    int skipped_no_matching_frame = 0;
-    for (size_t row_index = 0; row_index < rows.size(); ++row_index) {
-        const PixelRow* row = &rows[row_index];
-        const ImageFrame* frame = findNearestFrame(image_frames, row->img_file_ts);
-        if (!frame || llabs(frame->ts - row->img_file_ts) > max_match_dt_ms) {
-            skipped_no_matching_frame++;
-            continue;
-        }
-        long long ts = frame->ts;
-        string imagePath = frame->path;
+    // ====== 光流追踪相关状态（与原 get_lat_lon_video.cpp 对齐） ======
+    // 仅把 AR2DK 当做 track() 的载体使用：构造所需的 first_lat/lon/alt 为占位值。
+    AR2DK ar2Dk(0, 0, 0);
+    ar2Dk.initparms("/media/huidacv02/data1/drone_mono/20260317/shoudong.yaml",
+                    "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
+    ar2Dk.updateOffsetAngle(-1, 0, 0);
+
+    cv::Mat prev_img;
+    std::vector<cv::Point2f> prev_point;
+    int track_count = 0;
+    int interval = 10000;
+
+    for (const auto& kv : sei_to_items) {
+        long long ts = kv.first;
+        const vector<ARItem>& items = kv.second;
+
+        // 输入图片：与原来格式一致： <sys_ms>.jpg
+        string imagePath = dataset_dir;
+        if (imagePath.back() != '/') imagePath += "/";
+        imagePath += to_string(ts) + ".jpg";
 
         cv::Mat img = cv::imread(imagePath);
         if (img.empty()) {
@@ -312,174 +174,174 @@ int main() {
             video_initialized = true;
             cout << "视频初始化: " << frame_width << "x" << frame_height
                  << ", FPS=" << fps << endl;
+
         }
 
-        long long dt = llabs(row->img_file_ts - ts);
+        // ====== 从 CSV 构造 pixel_points（原本来自 get_lat_lon 投影） ======
+        std::vector<cv::Point2f> pixel_points;
+        pixel_points.reserve(items.size());
+        for (const ARItem& it : items) {
+            pixel_points.emplace_back(it.center_x, it.center_y);
+        }
+        // 保留 CSV 原始像素点（不受光流追踪覆盖），用于画蓝色参考点。
+        std::vector<cv::Point2f> csv_points = pixel_points;
+
+        // ====== 光流追踪：与原 get_lat_lon_video.cpp 逻辑一致 ======
+        // tracked_from_flow[j] = true 表示第 j 个点来自光流追踪，否则来自 CSV。
+        // track_status: 0=未进行光流追踪, 1=光流追踪成功, 2=光流追踪失败
+        int track_status = 0;
+        std::vector<bool> tracked_from_flow(pixel_points.size(), false);
+        if (!pixel_points.empty() && !prev_img.empty()) {
+            cv::Point2f pt0 = pixel_points[0];
+            if (pt0.x >= 0 && pt0.x < img.cols &&
+                pt0.y >= 0 && pt0.y < img.rows) {
+                std::vector<cv::Point2f> current_points;
+                if (track_count % interval == 1) {
+                    bool track_flag = ar2Dk.track(prev_img, prev_point, img, current_points);
+                    if (track_flag) {
+                        pixel_points = current_points;
+                        prev_point   = current_points;
+                        tracked_from_flow.assign(pixel_points.size(), true);
+                        track_status = 1;
+                    } else {
+                        track_count = 0;
+                        prev_point  = pixel_points;
+                        track_status = 2;
+                    }
+                } else if (track_count % interval != 0) {
+                    bool track_flag = ar2Dk.track(prev_img, prev_point, img, current_points);
+                    if (track_flag) {
+                        pixel_points = current_points;
+                        prev_point   = current_points;
+                        tracked_from_flow.assign(pixel_points.size(), true);
+                        track_status = 1;
+                    } else {
+                        track_count = 0;
+                        prev_point  = pixel_points;
+                        track_status = 2;
+                    }
+                } else if (track_count == interval || track_count == 0) {
+                    track_count = 0;
+                    prev_point  = pixel_points;
+                }
+                track_count += 1;
+            } else {
+                track_count = 0;
+            }
+        } else if (!pixel_points.empty()) {
+            // 第一帧：仅记录 prev_point
+            prev_point  = pixel_points;
+            track_count = 1;
+        }
+        else if (pixel_points.empty())
+        {
+            track_count = 0;
+        }
 
         cv::Mat img_draw = img.clone();
+        int points_in_image  = 0;
+        int points_out_image = 0;
 
-        struct Pt { float x, y; int error; const char* name; cv::Scalar color; };
-        Pt pts[2] = {
-            { row->x1, row->y1, row->error1, "P1", cv::Scalar(0, 0, 255)   },
-            { row->x2, row->y2, row->error2, "P2", cv::Scalar(0, 255, 255) }
-        };
+        // 先把 CSV 原始像素点用蓝色画出来（小一点的圆圈，避免和追踪/CSV 点混淆）
+        for (const cv::Point2f& cp : csv_points) {
+            if (cp.x >= 0 && cp.x < img.cols && cp.y >= 0 && cp.y < img.rows) {
+                cv::circle(img_draw, cp, 8, cv::Scalar(255, 0, 0), -1);        // 蓝色实心
+                cv::circle(img_draw, cp, 8, cv::Scalar(255, 255, 255), 1);     // 白色细边
+            }
+        }
 
-        vector<string> out_msgs;
-        int points_in = 0;
-        for (const Pt& p : pts) {
-            if (p.error == 0 && inFrame(p.x, p.y)) {
-                cv::Point2f cp(p.x, p.y);
-                cv::circle(img_draw, cp, 12, p.color, -1);
-                cv::circle(img_draw, cp, 12, cv::Scalar(255, 255, 255), 2);
-                cv::putText(img_draw, p.name, cv::Point(cvRound(p.x) + 16, cvRound(p.y) - 16),
-                            cv::FONT_HERSHEY_SIMPLEX, 0.8, p.color, 2);
-                points_in++;
+        for (size_t j = 0; j < pixel_points.size(); ++j) {
+            Point2f pt = pixel_points[j];
+            const ARItem& it = (j < items.size()) ? items[j] : ARItem{};
+            bool is_tracked = (j < tracked_from_flow.size()) && tracked_from_flow[j];
+            if (pt.x >= 0 && pt.x < img.cols &&
+                pt.y >= 0 && pt.y < img.rows) {
+                // 光流追踪出的点 -> 黄色实心；CSV 直读的点 -> 红色实心
+                cv::Scalar fill_color = is_tracked
+                    ? cv::Scalar(0, 255, 255)   // 黄色 (BGR)
+                    : cv::Scalar(0, 0, 255);    // 红色 (BGR)
+                cv::circle(img_draw, pt, 12, fill_color, -1);
+                cv::circle(img_draw, pt, 12, cv::Scalar(255, 255, 255), 2);
+                cv::circle(img_draw, pt, 16, fill_color, 2);
+
+                if (it.border_x > 0.0f && it.border_y > 0.0f) {
+                    cv::Rect rect(
+                        cv::Point(cvRound(pt.x - it.border_x),
+                                  cvRound(pt.y - it.border_y)),
+                        cv::Point(cvRound(pt.x + it.border_x),
+                                  cvRound(pt.y + it.border_y))
+                    );
+                    cv::rectangle(img_draw, rect, cv::Scalar(0, 255, 0), 2);
+                }
+                points_in_image++;
             } else {
-                ostringstream os;
-                os << p.name << " OUT/ERR (" << (int)p.x << "," << (int)p.y
-                   << ") e=" << p.error;
-                out_msgs.push_back(os.str());
+                points_out_image++;
             }
         }
 
-        // ===== 绿色点：来自 test_matched.csv，按当前图片文件名(image_timestamp)匹配 =====
-        // 该图片被存储（即出现在 img_1 目录）才会执行到这里，因此满足
-        // “如果这个图片被存储下来了就绘制”的要求。
-        int matched_in = 0;
-        auto mit = matched.find(ts);
-        if (mit != matched.end()) {
-            const cv::Scalar green(0, 255, 0);
-            for (const MatchedPoint& mp : mit->second) {
-                if (inFrame(mp.center_x, mp.center_y)) {
-                    cv::Point2f cp(mp.center_x, mp.center_y);
-                    cv::circle(img_draw, cp, 10, green, -1);
-                    cv::circle(img_draw, cp, 10, cv::Scalar(255, 255, 255), 2);
-                    matched_in++;
-                }
-                if (inFrame(mp.border_x, mp.border_y)) {
-                    cv::Point2f bp(mp.border_x, mp.border_y);
-                    cv::circle(img_draw, bp, 8, green, 2);
-                    matched_in++;
-                }
-                // 连接 center 与 border，便于观察目标轮廓方向
-                if (inFrame(mp.center_x, mp.center_y) && inFrame(mp.border_x, mp.border_y)) {
-                    cv::line(img_draw,
-                             cv::Point2f(mp.center_x, mp.center_y),
-                             cv::Point2f(mp.border_x, mp.border_y),
-                             green, 2);
-                }
-            }
-        }
-
-        // 左上角告知：哪些点不在画面中
-        if (!out_msgs.empty()) {
-            int font_face = cv::FONT_HERSHEY_SIMPLEX;
-            double fs = 0.8;
-            int thickness = 2;
-            int y_cursor = 30;
-            int max_w = 0;
-            vector<cv::Size> sizes;
-            for (const string& m : out_msgs) {
-                cv::Size sz = cv::getTextSize(m, font_face, fs, thickness, nullptr);
-                sizes.push_back(sz);
-                if (sz.width > max_w) max_w = sz.width;
-            }
-            cv::rectangle(img_draw,
-                          cv::Point(5, 5),
-                          cv::Point(15 + max_w, 15 + (int)out_msgs.size() * 32),
+        if (points_out_image > 0) {
+            string out_text = "OUT: " + to_string(points_out_image);
+            int font_scale = 2, thickness = 3;
+            cv::Size text_size = cv::getTextSize(
+                out_text, cv::FONT_HERSHEY_SIMPLEX, font_scale, thickness, nullptr);
+            cv::rectangle(img_draw, cv::Point(5, 5),
+                          cv::Point(15 + text_size.width, 60),
                           cv::Scalar(255, 255, 255), -1);
-            for (size_t i = 0; i < out_msgs.size(); ++i) {
-                cv::putText(img_draw, out_msgs[i], cv::Point(10, y_cursor),
-                            font_face, fs, cv::Scalar(0, 0, 255), thickness);
-                y_cursor += 32;
-            }
+            cv::putText(img_draw, out_text, cv::Point(10, 50),
+                        cv::FONT_HERSHEY_SIMPLEX, font_scale,
+                        cv::Scalar(0, 0, 255), thickness);
         }
 
-        // 在图片上显示 angle_v / angle_h / 图像时间戳 / CSV 匹配时间戳
+        // ====== 光流追踪状态标记 ======
+        // 0/-  = 未进行光流追踪   (灰色)
+        // 1/OK = 光流追踪成功     (绿色)
+        // 2/X  = 光流追踪失败     (红色)
         {
-            vector<string> info_lines;
-            {
-                ostringstream os;
-                os << "angle_v=" << row->angle_v << "  angle_h=" << row->angle_h;
-                info_lines.push_back(os.str());
+            std::string label;
+            cv::Scalar label_color;
+            std::string tc = " | TC:" + std::to_string(track_count);
+            if (track_status == 1) {
+                label = "FLOW: OK" + tc;
+                label_color = cv::Scalar(0, 255, 0);
+            } else if (track_status == 2) {
+                label = "FLOW: X" + tc;
+                label_color = cv::Scalar(0, 0, 255);
+            } else {
+                label = "FLOW: -" + tc;
+                label_color = cv::Scalar(200, 200, 200);
             }
-            {
-                ostringstream os;
-                os << "img_ts="     << ts;          // 当前图片(img_1/<ts>.jpg)文件名时间戳
-                info_lines.push_back(os.str());
-            }
-            {
-                ostringstream os;
-                os << "big_img_ts=" << row->img_file_ts;  // CSV 中 image_filename：原始大图时间戳
-                info_lines.push_back(os.str());
-            }
-            {
-                ostringstream os;
-                os << "visualar="   << row->ts;     // visualar_utctime：匹配到的 CSV 时间戳
-                info_lines.push_back(os.str());
-            }
-
-            int font_face = cv::FONT_HERSHEY_SIMPLEX;
-            double fs = 0.8;
-            int thickness = 2;
-            int line_h = 32;
-            int y_top = 15 + (int)out_msgs.size() * 32 + 10;
-            int max_w = 0;
-            vector<cv::Size> sizes;
-            for (const string& s : info_lines) {
-                cv::Size sz = cv::getTextSize(s, font_face, fs, thickness, nullptr);
-                sizes.push_back(sz);
-                if (sz.width > max_w) max_w = sz.width;
-            }
-            int box_top = y_top - sizes[0].height - 6;
-            int box_bot = y_top + ((int)info_lines.size() - 1) * line_h + 8;
+            int font_face   = cv::FONT_HERSHEY_SIMPLEX;
+            double fs       = 1.0;
+            int thickness   = 2;
+            cv::Size ts_sz  = cv::getTextSize(label, font_face, fs, thickness, nullptr);
+            cv::Point org(10, img_draw.rows - 20);
             cv::rectangle(img_draw,
-                          cv::Point(5, box_top),
-                          cv::Point(15 + max_w, box_bot),
+                          cv::Point(org.x - 5, org.y - ts_sz.height - 6),
+                          cv::Point(org.x + ts_sz.width + 5, org.y + 6),
                           cv::Scalar(0, 0, 0), -1);
-            for (size_t i = 0; i < info_lines.size(); ++i) {
-                cv::putText(img_draw, info_lines[i],
-                            cv::Point(10, y_top + (int)i * line_h),
-                            font_face, fs, cv::Scalar(0, 255, 255), thickness);
-            }
-        }
-
-        // 右下角显示匹配的时间差，便于调试
-        {
-            ostringstream os;
-            os << "dt=" << dt << "ms in=" << points_in << "/2 green=" << matched_in;
-            string info = os.str();
-            int font_face = cv::FONT_HERSHEY_SIMPLEX;
-            double fs = 0.7;
-            int thickness = 2;
-            cv::Size sz = cv::getTextSize(info, font_face, fs, thickness, nullptr);
-            cv::Point org(img_draw.cols - sz.width - 10, img_draw.rows - 10);
-            cv::rectangle(img_draw,
-                          cv::Point(org.x - 5, org.y - sz.height - 5),
-                          cv::Point(org.x + sz.width + 5, org.y + 5),
-                          cv::Scalar(0, 0, 0), -1);
-            cv::putText(img_draw, info, org, font_face, fs,
-                        cv::Scalar(0, 255, 0), thickness);
+            cv::putText(img_draw, label, org, font_face, fs, label_color, thickness);
         }
 
         if (img_draw.cols != frame_width || img_draw.rows != frame_height) {
             cv::resize(img_draw, img_draw, Size(frame_width, frame_height));
         }
 
+        // 保存绘制后的图片（文件名与原来格式一致： <sys_ms>.jpg）
         string outImagePath = output_image_dir;
         if (outImagePath.back() != '/') outImagePath += "/";
-        char output_name[160];
-        snprintf(output_name, sizeof(output_name), "%06zu_csv_%lld_frame_%lld.jpg",
-                 row_index, row->img_file_ts, ts);
-        outImagePath += output_name;
+        outImagePath += to_string(ts) + ".jpg";
         cv::imwrite(outImagePath, img_draw);
 
         video_writer.write(img_draw);
         frame_count++;
         if (frame_count % 100 == 0) {
             cout << "已写入 " << frame_count << " 帧 (ts=" << ts
-                 << ", dt=" << dt << "ms, in=" << points_in << "/2, green=" << matched_in << ")" << endl;
+                 << ", in=" << points_in_image
+                 << ", out=" << points_out_image << ")" << endl;
         }
+
+        // 保存当前帧作为下一帧的 prev_img（光流追踪用）
+        prev_img = img;
     }
 
     if (video_writer.isOpened()) {
@@ -487,7 +349,6 @@ int main() {
         cout << "\n视频保存完成！共写入 " << frame_count << " 帧" << endl;
         cout << "视频文件: " << output_video_path << endl;
         cout << "绘制后图片目录: " << output_image_dir << endl;
-        cout << "无 50ms 内对应图片的 CSV 行: " << skipped_no_matching_frame << endl;
     }
 
     return 0;

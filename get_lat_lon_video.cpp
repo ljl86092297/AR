@@ -5,7 +5,6 @@
 #include <list>
 #include <map>
 #include <cmath>
-#include <algorithm>
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 #include <opencv2/highgui/highgui.hpp>
@@ -14,7 +13,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 //#include "Timer.cpp"
 using namespace std;
 using namespace cv;
@@ -499,7 +498,7 @@ int main() {
     int32_t first_alt =  3000;        // 固定的高度 (米 * 1000)
     Point3i first_point(first_lat, first_lon, first_alt);
     first_frame_lat_lon.push_back(first_point);
-    AR2DK_1 ar2Dk(first_lat, first_lon, first_alt);
+    AR2DK ar2Dk(first_lat, first_lon, first_alt);
 //    ar2Dk.initparms("/home/huidacv02/ljl/code/AR/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
 //    ar2Dk.initparms("/home/huidacv02/data/drone_mono/20251014/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
     ar2Dk.initparms("/media/huidacv02/data1/drone_mono/20260317/shoudong.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
@@ -688,34 +687,6 @@ int main() {
                     cv::circle(img_draw, pt, 12, cv::Scalar(255, 255, 255), 2);  // 白色圆圈边框，线宽2
                     // 再添加一个更大的外圈，增强可见性
                     cv::circle(img_draw, pt, 16, cv::Scalar(0, 255, 255), 2);   // 黄色外圈，半径16，线宽2
-
-                    std::string pixel_text = cv::format("pixel:(%d,%d)", cvRound(pt.x), cvRound(pt.y));
-                    int baseline = 0;
-                    cv::Size text_size = cv::getTextSize(
-                            pixel_text,
-                            cv::FONT_HERSHEY_SIMPLEX,
-                            0.7,
-                            2,
-                            &baseline);
-                    int max_text_x = std::max(5, img_draw.cols - text_size.width - 10);
-                    int max_text_y = std::max(text_size.height + 5, img_draw.rows - baseline - 5);
-                    cv::Point text_org(
-                            std::min(std::max(cvRound(pt.x) + 20, 5), max_text_x),
-                            std::min(std::max(cvRound(pt.y) - 20, text_size.height + 5), max_text_y));
-                    cv::rectangle(
-                            img_draw,
-                            text_org + cv::Point(-4, -text_size.height - 4),
-                            text_org + cv::Point(text_size.width + 4, baseline + 4),
-                            cv::Scalar(255, 255, 255),
-                            -1);
-                    cv::putText(
-                            img_draw,
-                            pixel_text,
-                            text_org,
-                            cv::FONT_HERSHEY_SIMPLEX,
-                            0.7,
-                            cv::Scalar(0, 0, 255),
-                            2);
 
 //                    // 使用亮红色实心圆（BGR格式：0,0,255 = 红色）
 //                    cv::circle(img_draw, pt1, 12, cv::Scalar(0, 255, 0), -1);  // 红色实心圆，半径12像素

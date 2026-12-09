@@ -13,7 +13,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 //#include "Timer.cpp"
 using namespace std;
 using namespace cv;
@@ -406,13 +406,13 @@ int main() {
     double distance_m = 1.5;
     // CSV文件路径和图片目录路径（请根据实际情况修改）
 //    std::string csv_path = "/home/huidacv02/data/AR/20260207/img/matched_imu_image_data.csv";  // CSV文件，包含经纬度数据（格式：lat,lon,alt）
-    std::string csv_path = "/media/huidacv02/data1/AR/20260706/AR_1/matched_imu_image_data.csv";  // CSV文件，包含经纬度数据（格式：lat,lon,alt）
+    std::string csv_path = "/media/huidacv02/data1/AR/20260323/AR_1/test_90.csv";  // CSV文件，包含经纬度数据（格式：lat,lon,alt）
 //    std::string csv_path = "/home/huidacv02/data/AR/20260116/AR10_22/test105.csv";  // CSV文件，包含经纬度数据（格式：lat,lon,alt）
-    std::string dataset_dir = "/media/huidacv02/data1/AR/20260706/AR_1/img/";  // 图片目录路径
+    std::string dataset_dir = "/media/huidacv02/data1/AR/20260323/AR_1/img/";  // 图片目录路径
 //        std::string csv_path = "/work/data/ljl/data/temp//matched_imu_image_data.csv";  // CSV文件，包含经纬度数据（格式：lat,lon,alt）
 //    std::string dataset_dir = "/work/data/ljl/data/temp/";  // 图片目录路径
-    std::string output_video_path = "./xx.mp4";  // 输出视频路径
-    std::string img_path = "/media/huidacv02/data1/AR/result/xx/";
+    std::string output_video_path = "./test20230323_90_1.mp4";  // 输出视频路径
+    std::string img_path = "/media/huidacv02/data1/AR/result/test0323_90_2/";
     double fps = 30;  // 视频帧率
 
     // 从CSV文件读取数据
@@ -493,32 +493,19 @@ int main() {
 //    int32_t first_alt =  4185;        // 固定的高度 (米 * 1000)
 
 //20260323
-    // int32_t first_lat = 312970153.000000;   // 固定的纬度 (度 * 10000000)
-    // int32_t first_lon = 1210408921.000000;  // 固定的经度 (度 * 10000000)
-    // int32_t first_alt =  3000;        // 固定的高度 (米 * 1000)
-
-
-    // 20260609
-    // int32_t first_lat = 312943280.000000;   // 固定的纬度 (度 * 10000000)
-    // int32_t first_lon = 1210266547.000000;  // 固定的经度 (度 * 10000000)
-    // int32_t first_alt =  4121;        // 固定的高度 (米 * 1000)
-
-    // 20260609
-    int32_t first_lat = 312942597.000000;   // 固定的纬度 (度 * 10000000)
-    int32_t first_lon = 1210264869.000000;  // 固定的经度 (度 * 10000000)
-    int32_t first_alt =  4525.000000;        // 固定的高度 (米 * 1000)
-
+    int32_t first_lat = 312970153.000000;   // 固定的纬度 (度 * 10000000)
+    int32_t first_lon = 1210408921.000000;  // 固定的经度 (度 * 10000000)
+    int32_t first_alt =  3000;        // 固定的高度 (米 * 1000)
     Point3i first_point(first_lat, first_lon, first_alt);
     first_frame_lat_lon.push_back(first_point);
     AR2DK ar2Dk(first_lat, first_lon, first_alt);
 //    ar2Dk.initparms("/home/huidacv02/ljl/code/AR/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
 //    ar2Dk.initparms("/home/huidacv02/data/drone_mono/20251014/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
-    // ar2Dk.initparms("/media/huidacv02/data1/drone_mono/20260317/shoudong.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
-    ar2Dk.initparms("/media/huidacv02/data1/biaodingban/20260710/shoudong_calibrated.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
+    ar2Dk.initparms("/media/huidacv02/data1/drone_mono/20260317/shoudong.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
 //    ar2Dk.initparms("/media/huidacv02/data1/drone_mono/20251014/IMU_SLAM_carlibration_0204_1.yaml", "/media/huidacv02/data1/AR/20260323/intrinsics.txt");
     //pitch 正数是抬头   yaw 正数镜头向左转
 //    ar2Dk.updateOffsetAngle(-0.5, -1,0); //20260323
-    ar2Dk.updateOffsetAngle(0, 0,0);
+    ar2Dk.updateOffsetAngle(-1, 0,0);
 //    ar2Dk.updateOffsetAngle(-1.2, -1,0);
 //    ar2Dk.updateOffsetAngle(-2.5, 2,0);
 
@@ -540,7 +527,7 @@ int main() {
     cv::Mat prev_img;
     std::vector<cv::Point2f> prev_point;
     int track_count = 0;
-    for (size_t i =500; i < 3000; i++) {  // 从索引1开始，跳过表头
+    for (size_t i =0; i < test_lat.size(); i++) {  // 从索引1开始，跳过表头
         cout << "\n处理第 " << (i + 1) << " 帧（索引 " << i << "）..." << endl;
         
         // 根据CSV中的图片名字构建图片路径

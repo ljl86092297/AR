@@ -23,42 +23,27 @@ find_package(Eigen3 REQUIRED)
 include_directories(
     ${OpenCV_INCLUDE_DIRS}
     ${EIGEN3_INCLUDE_DIR}
-
 )
 
 ## 添加可执行文件
-add_executable(get_lat_lon_demo
-#        src/get_lat_lon_video_1.cpp
-        src/get_lat_lon_video_multi.cpp
-#        src/get_lat_lon_video_merged.cpp
-#        src/get_lat_lon_video_save_csv.cpp
-#        src/get_lat_lon_video_from_csv.cpp
-#        src/get_lat_lon_video_from_csv_matched.cpp
+#add_executable(get_lat_lon_demo
+##        src/get_lat_lon_video.cpp
+##        src/get_lat_lon_video_from_csv.cpp
 #        src/get_lat_lon_video_from_csv_3576.cpp
-        src/corner.cpp
-        src/AR2DK_1.cpp
-
-)
-
-
-#add_library(get_lat_lon_demo SHARED
 #        src/corner.cpp
 #        src/AR2DK.cpp
 #
 #)
 
-# 链接库
-target_link_libraries(get_lat_lon_demo
-    ${OpenCV_LIBS}
+
+add_library(get_lat_lon_demo SHARED
+        src/corner.cpp
+        src/AR2DK.cpp
+
 )
 
-## 多点可视化版本
-add_executable(get_lat_lon_multi
-        src/get_lat_lon_video_multi.cpp
-        src/corner.cpp
-        src/AR2DK_1.cpp
-)
-target_link_libraries(get_lat_lon_multi
+# 链接库
+target_link_libraries(get_lat_lon_demo
     ${OpenCV_LIBS}
 )
 
