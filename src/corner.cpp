@@ -4,7 +4,7 @@
 #include "corner.h"
 
 
-//根据在中心点计算四个角点的经纬度
+// 根据中心点计算四个角点，并将中心点一并返回。
 std::vector<GeoPoint_AR> computeSquareCorners(
         double lat_deg,
         double lon_deg,
@@ -21,37 +21,44 @@ std::vector<GeoPoint_AR> computeSquareCorners(
     double dlat = half_size / METERS_PER_DEGREE;
     double dlon = half_size / (METERS_PER_DEGREE * std::cos(lat_rad));
 
-    std::vector<GeoPoint_AR> corners(4);
+    std::vector<GeoPoint_AR> points(5);
 
     // NW
-    corners[0] = {
+    points[0] = {
             lat_deg + dlat,
             lon_deg - dlon,
             h
     };
 
     // NE
-    corners[1] = {
+    points[1] = {
             lat_deg + dlat,
             lon_deg + dlon,
             h
     };
 
     // SE
-    corners[2] = {
+    points[2] = {
             lat_deg - dlat,
             lon_deg + dlon,
             h
     };
 
     // SW
-    corners[3] = {
+    points[3] = {
             lat_deg - dlat,
             lon_deg - dlon,
             h
     };
 
-    return corners;
+    // Center
+    points[4] = {
+            lat_deg,
+            lon_deg,
+            h
+    };
+
+    return points;
 };
 
 std::vector<cv::Point> judge7correct(std::vector<cv::Point2f> pixel_points,int w,int h)

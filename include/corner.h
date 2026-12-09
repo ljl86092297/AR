@@ -9,6 +9,7 @@
 #include <vector>
 #include "common.h"
 #include <opencv2/core/core.hpp>
+// 固定返回 5 个地理点：西北、东北、东南、西南、中心。
 std::vector<GeoPoint_AR> computeSquareCorners(
         double lat_deg,
         double lon_deg,

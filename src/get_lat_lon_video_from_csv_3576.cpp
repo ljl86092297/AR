@@ -18,7 +18,7 @@
 #include <opencv2/video/tracking.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 #include <chrono>
 #include <iostream>
 using namespace std;
@@ -135,7 +135,7 @@ int main() {
 
     // ====== 光流追踪相关状态（与原 get_lat_lon_video.cpp 对齐） ======
     // 仅把 AR2DK 当做 track() 的载体使用：构造所需的 first_lat/lon/alt 为占位值。
-    AR2DK_1 ar2Dk(0, 0, 0);
+    AR2DK ar2Dk(0, 0, 0);
     ar2Dk.initparms("/work/data/ljl/data/AR/shoudong.yaml",
                     "/work/data/ljl/data/AR/eyefish.yaml");
     ar2Dk.updateOffsetAngle(-1, 0, 0);

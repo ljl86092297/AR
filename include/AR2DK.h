@@ -23,7 +23,7 @@
 using namespace std;
 using namespace cv;
 using namespace Eigen;
-class AR2DK_1
+class AR2DK
 {
 public:
     /********************************************************************************
@@ -34,7 +34,7 @@ public:
             h：home点高度
     *函数返回值： 无
     *********************************************************************************/
-    AR2DK_1(double in_lat, double in_lon, double in_h);
+    AR2DK(double in_lat, double in_lon, double in_h);
     /********************************************************************************
     *函数描述： 读取相机外参和相机内参
     *函数参数：
@@ -67,12 +67,12 @@ public:
     int get_lat_lon(const imu_information_AR& in_IMUcurrent,double in_distance_m,std::vector<Point2f>& out_pixel_points);
 
     /********************************************************************************
-    *函数描述： 根据传入的经纬度，计算home点周围地面正方形四个角点的图像像素坐标
+    *函数描述： 根据传入的经纬度，计算home点周围地面正方形四个角点和中心点的图像像素坐标
     *函数参数：
             in_IMUcurrent：当前位置imu的信息
             side_length_m：地面正方形边长，单位为米
-            out_pixel_points：输出顺序为[0]图片左上，[1]图片右上，
-                             [2]图片右下，[3]图片左下
+            out_pixel_points：固定按地理方向输出，不随相机姿态重排：
+                             [0]西北，[1]东北，[2]东南，[3]西南，[4]中心
     *函数返回值： 成功返回1，失败返回0
     *********************************************************************************/
     int get_lat_lon_4points(const imu_information_AR& in_IMUcurrent,
@@ -96,19 +96,8 @@ public:
                       const cv::Mat& current_frame,
                       std::vector<cv::Point2f>& tracked_point);
 
-    // ── 诊断量：最近一次 get_lat_lon 对第 0 个点(home)真实算出的中间量,供叠加显示 ──
-    double dbg_down_        = 0.0;  ///< NED down 分量(≈飞行高度 h, m)
-    double dbg_D_           = 0.0;  ///< 水平距离 sqrt(north^2+east^2) (m)
-    double dbg_slant_       = 0.0;  ///< 斜距 |NED| (m)
-    double dbg_depression_  = 0.0;  ///< 俯角 atan(down/D) (deg)
-    double dbg_offaxis_     = 0.0;  ///< 目标相对相机光轴的离轴角 (deg)
-    bool   dbg_valid_       = false;///< 本帧诊断量是否有效
-
-
 private:
     void parsecamereyaml(const std::string filepath);
-    // 解析 Design Calibration Results (INI 风格) 针孔内参，成功返回 true
-    bool parseDesignCalibYaml(const std::string filepath);
     void trim(std::string& s);
     void latLonToNED(double lat, double lon, double alt,
                      double ref_lat, double ref_lon, double ref_alt,
@@ -128,8 +117,6 @@ private:
     //内参和畸变系数
     cv::Mat Kmat_;
     cv::Mat  D_;
-    //投影模型：true=鱼眼(fisheye)，false=普通针孔(pinhole, 径向畸变 k1,k2,k3)
-    bool is_fisheye_ = true;
     double fov_x;
     double fov_y;
     float imgw;

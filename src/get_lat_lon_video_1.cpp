@@ -14,7 +14,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 //#include "Timer.cpp"
 using namespace std;
 using namespace cv;
@@ -564,7 +564,7 @@ int main() {
 
     Point3i first_point(first_lat, first_lon, first_alt);
     first_frame_lat_lon.push_back(first_point);
-    AR2DK_1 ar2Dk(first_lat, first_lon, first_alt);
+    AR2DK ar2Dk(first_lat, first_lon, first_alt);
 //    ar2Dk.initparms("/home/huidacv02/ljl/code/AR/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
 //    ar2Dk.initparms("/home/huidacv02/data/drone_mono/20251014/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
     // ar2Dk.initparms("/media/huidacv02/data1/drone_mono/20260317/shoudong.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
@@ -825,22 +825,6 @@ int main() {
             cv::Point imgPos(500, 100);
             cv::putText(img_draw, image_name, imgPos, fontFace, fontScale, color, thickness);
 
-            // ── 诊断叠加:高度/水平距离/斜距/俯角/离轴角/投影像素 ──
-            //   用于判断"随高度增大的俯仰偏差"到底和哪个量相关。
-            //   请在 20m 与 30m 各挑一张代表帧,连同"真实点像素"一起反馈。
-            if (ar2Dk.dbg_valid_) {
-                cv::Scalar dcol(0, 255, 0);        // 绿色
-                double dfs = 0.9; int dth = 2;
-                std::string d1 = cv::format("H(down)=%.2fm  D=%.1fm  slant=%.1fm",
-                                            ar2Dk.dbg_down_, ar2Dk.dbg_D_, ar2Dk.dbg_slant_);
-                std::string d2 = cv::format("depression=%.3fdeg  offaxis=%.2fdeg",
-                                            ar2Dk.dbg_depression_, ar2Dk.dbg_offaxis_);
-                std::string d3 = cv::format("proj_pixel=(%d,%d)",
-                                            cvRound(pixel_points[0].x), cvRound(pixel_points[0].y));
-                cv::putText(img_draw, d1, cv::Point(30, 160), fontFace, dfs, dcol, dth);
-                cv::putText(img_draw, d2, cv::Point(30, 195), fontFace, dfs, dcol, dth);
-                cv::putText(img_draw, d3, cv::Point(30, 230), fontFace, dfs, dcol, dth);
-            }
 //            if(points_out_image <1)
 //            {
 //                // 2. 转为 int 点（OpenCV fillPoly 需要）

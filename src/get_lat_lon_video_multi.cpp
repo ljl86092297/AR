@@ -17,7 +17,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 
 using namespace std;
 using namespace cv;
@@ -25,8 +25,8 @@ using namespace Eigen;
 
 // ============================================================================
 // 基于 get_lat_lon_video_1.cpp 修改：支持同时可视化【多个经纬高点】
-// 思路：复用已标定好的 AR2DK_1（内参/外参/畸变/投影模型都一致），
-//       每个目标点对应一个 AR2DK_1 对象，新接口一次返回中心和四角共5点，
+// 思路：复用已标定好的 AR2DK（内参/外参/畸变/投影模型都一致），
+//       每个目标点对应一个 AR2DK 对象，新接口一次返回中心和四角共5点，
 //       再把所有点用不同颜色 + 编号画到同一帧上。
 // ============================================================================
 
@@ -151,7 +151,7 @@ cv::Scalar colorForIndex(int idx) {
     return palette[idx % n];
 }
 
-// 将 RGBA 图标透视贴到图像中的一个四边形。dst 顺序为左上、右上、右下、左下。
+// 将 RGBA 图标透视贴到地面四边形。dst 固定为西北、东北、东南、西南。
 bool overlayPerspectiveIcon(cv::Mat& image, const cv::Mat& icon_rgba,
                             const std::array<cv::Point2f, 4>& dst) {
     if (image.empty() || icon_rgba.empty() || icon_rgba.channels() != 4) return false;
@@ -207,24 +207,24 @@ bool overlayPerspectiveIcon(cv::Mat& image, const cv::Mat& icon_rgba,
     return true;
 }
 
-// 在 HOME 点周围构造一个同高度的水平正方形，并投影其四个角。
+// 在 HOME 点周围构造一个同高度的水平正方形，并投影其四个角和中心。
 // 因为四角都在地面平面上，侧视时贴图会自然压扁，而不会立起来。
-bool projectGroundQuad(AR2DK_1& ar2Dk, const imu_information_AR& imu,
+bool projectGroundQuad(AR2DK& ar2Dk, const imu_information_AR& imu,
                        double side_length_m,
                        cv::Point2f& center,
                        std::array<cv::Point2f, 4>& quad) {
     std::vector<cv::Point2f> pixels;
-    if (!ar2Dk.get_lat_lon_4points(imu, side_length_m, pixels) || pixels.size() != 4) {
+    if (!ar2Dk.get_lat_lon_4points(imu, side_length_m, pixels) || pixels.size() != 5) {
         return false;
     }
-    center = cv::Point2f(0.f, 0.f);
     for (size_t i = 0; i < quad.size(); ++i) {
         quad[i] = pixels[i];
         if (!std::isfinite(quad[i].x) || !std::isfinite(quad[i].y) ||
             (quad[i].x == -1.f && quad[i].y == -1.f)) return false;
-        center += quad[i];
     }
-    center *= 0.25f;
+    center = pixels[4];
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) ||
+        (center.x == -1.f && center.y == -1.f)) return false;
     return true;
 }
 
@@ -404,9 +404,9 @@ int main() {
         return 1;
     }
 
-    // ---------------- 每个目标点创建一个 AR2DK_1 对象 ----------------
+    // ---------------- 每个目标点创建一个 AR2DK 对象 ----------------
     // 每个对象在构造时保存自己的 home_，与原单点接口的使用方式完全一致。
-    std::vector<std::unique_ptr<AR2DK_1>> ar_objects;
+    std::vector<std::unique_ptr<AR2DK>> ar_objects;
     ar_objects.reserve(target_points.size());
     // ar2Dk.initparms("/media/huidacv02/data1/AR/shoudong.yaml",
     //                 "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
@@ -416,7 +416,7 @@ int main() {
     // 用已烤入统一补偿(pitch+1.57,yaw+2.15,roll+1.65)的外参; 0722+0723全24点<=7px
     // ar2Dk.initparms("/media/huidacv02/data1/biaodingban/20260710/shoudong_calibrated_comp.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
     for (const cv::Point3i& target : target_points) {
-        std::unique_ptr<AR2DK_1> ar2Dk(new AR2DK_1(target.x, target.y, target.z));
+        std::unique_ptr<AR2DK> ar2Dk(new AR2DK(target.x, target.y, target.z));
         ar2Dk->initparms("/home/huidacv02/ljl/code/AR_Refineextrinsic/data/0728/extrinsic_refined_from_example.yaml",
                         "/media/huidacv02/data1/AR/20260116/eyefish.yaml");
         // 补偿已固化进 yaml, 此处不再叠加

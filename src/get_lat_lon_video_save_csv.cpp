@@ -19,7 +19,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 //#include "Timer.cpp"
 using namespace std;
 using namespace cv;
@@ -601,7 +601,7 @@ int main(int argc, char** argv) {
     int32_t first_alt = 3804;        // 0918 home高度 (米 * 1000)
     Point3i first_point(first_lat, first_lon, first_alt);
     first_frame_lat_lon.push_back(first_point);
-    AR2DK_1 ar2Dk(first_lat, first_lon, first_alt);
+    AR2DK ar2Dk(first_lat, first_lon, first_alt);
 //    ar2Dk.initparms("/home/huidacv02/ljl/code/AR/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
 //    ar2Dk.initparms("/home/huidacv02/data/drone_mono/20251014/IMU_SLAM_carlibration_shoudong.yaml", "/home/huidacv02/data/AR/20260116/AR10_8/53740600_intrinsics.yaml");
     ar2Dk.initparms("/home/huidacv02/ljl/code/AR_Refineextrinsic/data/0728/extrinsic_refined_from_example.yaml", "/media/huidacv02/data1/AR/20260116/eyefish.yaml");

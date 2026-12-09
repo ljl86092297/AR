@@ -26,40 +26,31 @@ include_directories(
 
 )
 
-## 添加可执行文件
-add_executable(get_lat_lon_demo
-#        src/get_lat_lon_video_1.cpp
-        src/get_lat_lon_video_multi.cpp
-#        src/get_lat_lon_video_merged.cpp
-#        src/get_lat_lon_video_save_csv.cpp
-#        src/get_lat_lon_video_from_csv.cpp
-#        src/get_lat_lon_video_from_csv_matched.cpp
-#        src/get_lat_lon_video_from_csv_3576.cpp
+## 227 交付动态库：对外类名和公开方法保持为 AR2DK。
+add_library(get_lat_lon_demo SHARED
         src/corner.cpp
-        src/AR2DK_1.cpp
-
+        src/AR2DK.cpp
 )
-
-
-#add_library(get_lat_lon_demo SHARED
-#        src/corner.cpp
-#        src/AR2DK.cpp
-#
-#)
-
-# 链接库
 target_link_libraries(get_lat_lon_demo
     ${OpenCV_LIBS}
 )
 
-## 多点可视化版本
+## 旧本地实现独立保留为 AR2DK_track，不混入交付库。
+add_library(AR2DK_track STATIC EXCLUDE_FROM_ALL
+        src/corner.cpp
+        src/AR2DK_track.cpp
+)
+target_link_libraries(AR2DK_track
+        ${OpenCV_LIBS}
+)
+
+## 多点可视化程序
 add_executable(get_lat_lon_multi
         src/get_lat_lon_video_multi.cpp
-        src/corner.cpp
-        src/AR2DK_1.cpp
 )
 target_link_libraries(get_lat_lon_multi
-    ${OpenCV_LIBS}
+        get_lat_lon_demo
+        ${OpenCV_LIBS}
 )
 
 # 输出信息

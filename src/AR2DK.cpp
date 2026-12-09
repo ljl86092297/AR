@@ -51,29 +51,27 @@ AR2DK::AR2DK(double lat, double lon, double h)
 
 void AR2DK::updateOffsetAngle(double pitch_angle, double yaw_angle, double roll_angle)
 {
+    // 与 227 交付库保持相同的 Z-Y-X 欧拉角分解和偏移语义。
     Eigen::Vector3d euler_angles = R_cam2car.eulerAngles(2, 1, 0);
-    float pitch = euler_angles[1]*RAD_TO_DEG;
-
-    pitch += pitch_angle;   //负数向上偏移  正数向下偏移
+    float pitch = euler_angles[1] * RAD_TO_DEG;
+    pitch += pitch_angle;
     euler_angles[1] = pitch / RAD_TO_DEG;
 
-
-    float yaw = euler_angles[0]*RAD_TO_DEG;
-    yaw += yaw_angle;  //负数是向左转
+    float yaw = euler_angles[0] * RAD_TO_DEG;
+    yaw += yaw_angle;
     euler_angles[0] = yaw / RAD_TO_DEG;
 
-    float rool = euler_angles[2]*RAD_TO_DEG;
-    rool += roll_angle;   //负数是向左移
-    euler_angles[2] = rool / RAD_TO_DEG;
+    float roll = euler_angles[2] * RAD_TO_DEG;
+    roll += roll_angle;
+    euler_angles[2] = roll / RAD_TO_DEG;
 
-    double yaw_rad   = euler_angles[0];
-    double pitch_rad_new = euler_angles[1]; // 使用修改后的pitch
-    double roll_rad  = euler_angles[2];
-
+    const double yaw_rad = euler_angles[0];
+    const double pitch_rad_new = euler_angles[1];
+    const double roll_rad = euler_angles[2];
 
     R_cam2car = Eigen::AngleAxisd(yaw_rad, Eigen::Vector3d::UnitZ()) *
-                     Eigen::AngleAxisd(pitch_rad_new, Eigen::Vector3d::UnitY()) *
-                     Eigen::AngleAxisd(roll_rad, Eigen::Vector3d::UnitX());
+                 Eigen::AngleAxisd(pitch_rad_new, Eigen::Vector3d::UnitY()) *
+                 Eigen::AngleAxisd(roll_rad, Eigen::Vector3d::UnitX());
 }
 
 
@@ -120,7 +118,6 @@ void AR2DK::parsecamereyaml(const std::string filepath)
 
     Kmat_.convertTo(Kmat_, CV_64F);
     D_.convertTo(D_, CV_64F);
-
     const double fx = Kmat_.at<double>(0, 0);
     const double fy = Kmat_.at<double>(1, 1);
     fov_x = 2.0 * atan(imgw / (2.0 * fx));
@@ -149,18 +146,9 @@ void AR2DK::initparms(const std::string slam_imu_carlib, const std::string intri
     // 文件里没有这个键时沿用 T_cam2car 的默认值, 老标定文件不用改也能跑。
     cv::Mat loaded_t;
     fs["t_n_b"] >> loaded_t;
-    if (loaded_t.empty()) {
-        std::cerr << "Warning: no 't_n_b' key in " << slam_imu_carlib
-                  << ", 使用默认平移外参 [" << T_cam2car(0) << ", " << T_cam2car(1)
-                  << ", " << T_cam2car(2) << "]" << std::endl;
-    } else if (loaded_t.total() != 3) {
-        std::cerr << "Error: 't_n_b' 不是 3 个元素 (实际 " << loaded_t.total() << " 个), 使用默认平移外参"
-                  << std::endl;
-    } else {
+    if (!loaded_t.empty() && loaded_t.total() == 3) {
         loaded_t.convertTo(loaded_t, CV_64F);
         T_cam2car << loaded_t.at<double>(0), loaded_t.at<double>(1), loaded_t.at<double>(2);
-        std::cout << "Successfully loaded t_n_b (=T_b_c) from " << slam_imu_carlib << ": ["
-                  << T_cam2car(0) << ", " << T_cam2car(1) << ", " << T_cam2car(2) << "]" << std::endl;
     }
     fs.release();
     parsecamereyaml(intrinsicspath);
@@ -204,6 +192,8 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
 //    GeoPoint_AR radius2 = moveAlongYaw(ref_lat, ref_lon, ref_alt, std::fmod((in_IMUcurrent.yaw + 90.0f), 360.0), distance_m);
 //    GeoPoint_AR radius3 = moveAlongYaw(ref_lat, ref_lon, ref_alt, std::fmod((in_IMUcurrent.yaw - 180.0f), 360.0), distance_m);
 
+    // 与 227 最新 libget_lat_lon_demo.so 保持一致：
+    // out_pixel_points[0] = 当前 HOME 点，out_pixel_points[1] = distance_m 边界点。
     corners.push_back(GeoPoint_AR{ref_lat, ref_lon,ref_alt});
     corners.push_back(radius);
 //    corners.push_back(radius1);
@@ -243,9 +233,9 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
 //        R_cam2car(2, 1) = 1.3296412122606821e-02;
 //        R_cam2car(2, 2) = 7.1921639726266012e-01;
         Eigen::Matrix3d R_b_c = R_cam2car.transpose(); // body -> cam
-        // 平移外参不再写死, 由 initparms() 从外参文件的 t_n_b 键读入(一一对应, 不做符号转换)。
-        // T_cam2car 是相机光心在机体系下的位置, xyz 含义: 前后, 左右, 上下。
-        // body_point 是目标相对机体原点的坐标, 减去相机位置即得目标相对相机光心的坐标。
+        // 平移使用 initparms() 从当前外参文件 t_n_b 读入的 T_cam2car。
+        // 当前值 [0.4721, 0.0004, -0.1639] 与原硬编码
+        // body_point + [-0.4721, -0.0004, 0.1639] 数学上完全等价。
         Eigen::Vector3d point_cam = R_b_c * (body_point - T_cam2car);
 
 //        double xn = point_cam(0) / point_cam(2);
@@ -263,31 +253,15 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
         double y = point_cam(1);
         double z = point_cam(2);
 
-
-// 计算归一化半径 r
-        double r_sq = (x*x + y*y) / (z*z);
-
-
-// 假设你的图像尺寸是 width, height
-        double max_rx = std::max(Kmat_.at<float>(0, 2), imgw - Kmat_.at<float>(0, 2)) / Kmat_.at<float>(0, 0);
-        double max_ry = std::max(Kmat_.at<float>(1, 2), imgh - Kmat_.at<float>(1, 2)) / Kmat_.at<float>(1, 1);
-
-        // 计算归一化半径平方的阈值
-        // 加上 30% 的余量，保证边缘点也能投影但过滤掉极远点
-        double r2_threshold = (max_rx * max_rx + max_ry * max_ry) * 1;
-        std::cout<<r_sq<<"    "<<r2_threshold<<std::endl;
-
-// 设定一个阈值（例如 r_sq > 4，对应角度约 63度）
-        if (r_sq > r2_threshold) {
-            // 该点在视野外，直接跳过，不调用 projectPoints
+        // 只保留相机前方(z>0, 即与光轴夹角 theta<90°)的点。
+        // 关键: cv::fisheye::projectPoints 内部用 atan(r)(r=sqrt((x/z)^2+(y/z)^2)),
+        //   对 z<=0(theta>=90°) 的点会把它"折叠"镜像到错误像素 -> 就是边缘跳点。
+        //   所以 z<=0 必须一律丢弃, 保证绝不产生错误点(等价于你原来的 z<0 处理)。
+        // 同时去掉了原来针孔 tan^2 (r_sq>r2_threshold) 的过度剔除:
+        //   那条会在 theta≈63.7° 就砍掉鱼眼外圈, 让点在右侧提前消失。
+        //   现在点能一直正确显示到 theta 接近 90°(z→0), 且外圈不会出错。
+        if (z <= 0) {
             out_pixel_points.emplace_back(-1.f, -1.f);
-            continue;
-        }
-
-
-        std::cout << "point_cam:\n" << point_cam << std::endl;
-        if (point_cam(2) <= 0){
-            out_pixel_points.emplace_back(-1.0f, -1.0f);
             continue;
         }
         //------------鱼眼相机----
@@ -309,6 +283,7 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
         std::vector<cv::Point2f> imagePoints;
 
 
+
         cv::fisheye::projectPoints(
                 objectPoints,
                 imagePoints,
@@ -318,26 +293,11 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
                 D_
         );
 
-//        cv::projectPoints(
-//                objectPoints,
-//                rvec,
-//                tvec,
-//                Kmat_,      // 内参矩阵
-//                D_,       // 畸变系数（对于普通相机，通常使用k1,k2,p1,p2,k3）
-//        imagePoints
-//        );
-
         // ---------- 5. 保存结果 ----------
         out_pixel_points.push_back(imagePoints[0]);
 
 //        std::cout << "原始图像像素点 = "
 //                  << imagePoints[0] << std::endl;
-
-        std::cout << "NED: " << north << ", " << east << ", " << down << std::endl;
-        std::cout << "body: " << body_point.transpose() << std::endl;
-        std::cout << "cam: " << point_cam.transpose() << std::endl;
-        std::cout << "pixel: " << imagePoints[0] << std::endl;
-
 
     }
 
@@ -345,6 +305,86 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
 
 
 
+    return 1;
+}
+
+int AR2DK::get_lat_lon_4points(const imu_information_AR& imu,
+                                 double side_length_m,
+                                 vector<Point2f>& out_pixel_points)
+{
+    // 返回值始终保持固定的地理顺序：NW、NE、SE、SW、Center。
+    out_pixel_points.assign(5, Point2f(-1.f, -1.f));
+    if (!std::isfinite(side_length_m) || side_length_m <= 0.0 ||
+        !std::isfinite(imu.roll) || !std::isfinite(imu.pitch) || !std::isfinite(imu.yaw) ||
+        !std::isfinite(home_.lat) || !std::isfinite(home_.lon) || !std::isfinite(home_.h) ||
+        Kmat_.empty() || Kmat_.rows != 3 || Kmat_.cols != 3 || D_.empty()) return 0;
+
+    const double roll = imu.roll * M_PI / 180.0;
+    const double pitch = imu.pitch * M_PI / 180.0;
+    const double yaw = imu.yaw * M_PI / 180.0;
+    Eigen::Matrix3d R_n_b;
+    R_n_b << cos(yaw) * cos(pitch),
+        cos(yaw) * sin(roll) * sin(pitch) - cos(roll) * sin(yaw),
+        sin(yaw) * sin(roll) + cos(yaw) * cos(roll) * sin(pitch),
+        cos(pitch) * sin(yaw),
+        cos(yaw) * cos(roll) + sin(yaw) * sin(roll) * sin(pitch),
+        cos(roll) * sin(yaw) * sin(pitch) - cos(yaw) * sin(roll),
+        -sin(pitch), cos(pitch) * sin(roll), cos(roll) * cos(pitch);
+
+    const double center_lat = home_.lat / 1e7;
+    const double center_lon = home_.lon / 1e7;
+    const double center_alt = home_.h / 1000.0;
+    const double half_m = side_length_m * 0.5;
+    const double delta_lat = half_m / 111320.0;
+    const double lon_scale = 111320.0 *
+        std::max(0.01, std::cos(center_lat * M_PI / 180.0));
+    const double delta_lon = half_m / lon_scale;
+
+    // NW、NE、SE、SW、Center；所有点同高，因此贴图位于地面平面。
+    const std::array<GeoPoint_AR, 5> targets = {{
+        {center_lat + delta_lat, center_lon - delta_lon, center_alt},
+        {center_lat + delta_lat, center_lon + delta_lon, center_alt},
+        {center_lat - delta_lat, center_lon + delta_lon, center_alt},
+        {center_lat - delta_lat, center_lon - delta_lon, center_alt},
+        {center_lat,             center_lon,             center_alt}
+    }};
+
+    const double ref_lat = imu.lat / 1e7;
+    const double ref_lon = imu.lon / 1e7;
+    const double ref_alt = imu.alt / 1000.0;
+    const Eigen::Matrix3d R_b_c = R_cam2car.transpose();
+    vector<Point3f> camera_points;
+    vector<size_t> valid_indices;
+    camera_points.reserve(targets.size());
+    valid_indices.reserve(targets.size());
+
+    for (size_t i = 0; i < targets.size(); ++i) {
+        double north, east, down;
+        latLonToNED(targets[i].lat, targets[i].lon, targets[i].h,
+                    ref_lat, ref_lon, ref_alt, north, east, down);
+        const Vector3d ned(north, east, down);
+        const Vector3d body = R_n_b.transpose() * ned;
+        const Vector3d camera = R_b_c * (body - T_cam2car);
+        if (!camera.allFinite() || camera(2) <= 1e-9) continue;
+        camera_points.emplace_back(static_cast<float>(camera(0)),
+                                   static_cast<float>(camera(1)),
+                                   static_cast<float>(camera(2)));
+        valid_indices.push_back(i);
+    }
+
+    if (camera_points.empty()) return 1;
+    vector<Point2f> projected;
+    const Mat rvec = Mat::zeros(3, 1, CV_64F);
+    const Mat tvec = Mat::zeros(3, 1, CV_64F);
+    try {
+        fisheye::projectPoints(camera_points, projected, rvec, tvec, Kmat_, D_);
+    } catch (const cv::Exception& e) {
+        std::cerr << "get_lat_lon_4points 投影失败: " << e.what() << std::endl;
+        return 0;
+    }
+    for (size_t i = 0; i < projected.size(); ++i) {
+        out_pixel_points[valid_indices[i]] = projected[i];
+    }
     return 1;
 }
 

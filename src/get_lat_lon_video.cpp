@@ -13,7 +13,7 @@
 #include <opencv2/calib3d.hpp>
 #include "corner.h"
 #include "common.h"
-#include "AR2DK_1.h"
+#include "AR2DK.h"
 //#include "Timer.cpp"
 using namespace std;
 using namespace cv;

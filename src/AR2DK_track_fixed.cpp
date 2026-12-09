@@ -1,9 +1,9 @@
 //
 // Created by EDY on 2026/1/14.
 //
-#include "AR2DK.h"
+#include "AR2DK_track.h"
 
-void AR2DK::ensureGray(const cv::Mat& frame, cv::Mat& gray_buffer)
+void AR2DK_track::ensureGray(const cv::Mat& frame, cv::Mat& gray_buffer)
 {
     if (frame.channels() == 1) {
         gray_buffer = frame;
@@ -13,7 +13,7 @@ void AR2DK::ensureGray(const cv::Mat& frame, cv::Mat& gray_buffer)
     cv::cvtColor(frame, gray_buffer, cv::COLOR_BGR2GRAY);
 }
 
-cv::Rect AR2DK::computeTrackingRoi(const std::vector<cv::Point2f>& points,
+cv::Rect AR2DK_track::computeTrackingRoi(const std::vector<cv::Point2f>& points,
                                    const cv::Size& frame_size,
                                    int padding) const
 {
@@ -39,7 +39,7 @@ cv::Rect AR2DK::computeTrackingRoi(const std::vector<cv::Point2f>& points,
     return cv::Rect(x0, y0, std::max(1, x1 - x0), std::max(1, y1 - y0));
 }
 
-AR2DK::AR2DK(double lat, double lon, double h)
+AR2DK_track::AR2DK_track(double lat, double lon, double h)
 {
     home_.lat = lat;
     home_.lon = lon;
@@ -49,7 +49,7 @@ AR2DK::AR2DK(double lat, double lon, double h)
 
 
 
-void AR2DK::updateOffsetAngle(double pitch_angle, double yaw_angle, double roll_angle)
+void AR2DK_track::updateOffsetAngle(double pitch_angle, double yaw_angle, double roll_angle)
 {
     Eigen::Vector3d euler_angles = R_cam2car.eulerAngles(2, 1, 0);
     float pitch = euler_angles[1]*RAD_TO_DEG;
@@ -77,18 +77,18 @@ void AR2DK::updateOffsetAngle(double pitch_angle, double yaw_angle, double roll_
 }
 
 
-void AR2DK::sethome(double lat, double lon, double h) {
+void AR2DK_track::sethome(double lat, double lon, double h) {
     home_.lat = lat;
     home_.lon = lon;
     home_.h = h;
 }
-void AR2DK::trim(std::string& s) {
+void AR2DK_track::trim(std::string& s) {
     if (s.empty()) return;
     s.erase(0, s.find_first_not_of(" \t\n\r"));
     s.erase(s.find_last_not_of(" \t\n\r") + 1);
 }
 
-void AR2DK::parsecamereyaml(const std::string filepath)
+void AR2DK_track::parsecamereyaml(const std::string filepath)
 {
     cv::FileStorage fs(filepath, cv::FileStorage::READ);
     if (!fs.isOpened()) {
@@ -129,7 +129,7 @@ void AR2DK::parsecamereyaml(const std::string filepath)
 
 
 
-void AR2DK::initparms(const std::string slam_imu_carlib, const std::string intrinsicspath)
+void AR2DK_track::initparms(const std::string slam_imu_carlib, const std::string intrinsicspath)
 {
     cv::Mat loaded_mat;
     cv::FileStorage fs(slam_imu_carlib, cv::FileStorage::READ);
@@ -170,7 +170,7 @@ void AR2DK::initparms(const std::string slam_imu_carlib, const std::string intri
 
 
 
-int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m,vector<Point2f>& out_pixel_points)
+int AR2DK_track::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m,vector<Point2f>& out_pixel_points)
 {
 
 
@@ -289,7 +289,7 @@ int AR2DK::get_lat_lon(const imu_information_AR& in_IMUcurrent,double distance_m
 }
 
 
-void AR2DK::latLonToNED(double lat, double lon, double alt,
+void AR2DK_track::latLonToNED(double lat, double lon, double alt,
                  double ref_lat, double ref_lon, double ref_alt,
                  double& north, double& east, double& down) {
     // 将角度转换为弧度
@@ -320,7 +320,7 @@ void AR2DK::latLonToNED(double lat, double lon, double alt,
 
 
 
-bool AR2DK::track(const cv::Mat& prev_frame,
+bool AR2DK_track::track(const cv::Mat& prev_frame,
                   const std::vector<cv::Point2f>& prev_pts,
                   const cv::Mat& current_frame,
                   std::vector<cv::Point2f>& tracked_point)
