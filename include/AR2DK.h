@@ -60,18 +60,19 @@ public:
     *函数参数：
             in_IMUcurrent：当前未知imu的信息
             in_distance_m：半径长度
-            out_pixel_points：输出的home以及离home点distance_m远的像素坐标
+            out_pixel_points：输出顺序与 227 动态库一致；
+                [0] = 当前 HOME 点，[1] = 离当前位置 distance_m 的边界参考点
     *函数返回值： 无
     *********************************************************************************/
     int get_lat_lon(const imu_information_AR& in_IMUcurrent,double in_distance_m,std::vector<Point2f>& out_pixel_points);
 
     /********************************************************************************
-    *函数描述： 根据传入的经纬度，计算home点周围地面正方形四个角点的图像像素坐标
+    *函数描述： 根据传入的经纬度，计算home点周围地面正方形四个角点和中心点的图像像素坐标
     *函数参数：
             in_IMUcurrent：当前位置imu的信息
             side_length_m：地面正方形边长，单位为米
-            out_pixel_points：输出顺序为[0]图片左上，[1]图片右上，
-                             [2]图片右下，[3]图片左下
+            out_pixel_points：固定按地理方向输出，不随相机姿态重排：
+                             [0]西北，[1]东北，[2]东南，[3]西南，[4]中心
     *函数返回值： 成功返回1，失败返回0
     *********************************************************************************/
     int get_lat_lon_4points(const imu_information_AR& in_IMUcurrent,
@@ -95,7 +96,6 @@ public:
                       const cv::Mat& current_frame,
                       std::vector<cv::Point2f>& tracked_point);
 
-
 private:
     void parsecamereyaml(const std::string filepath);
     void trim(std::string& s);
@@ -106,6 +106,13 @@ private:
     void ensureGray(const cv::Mat& frame, cv::Mat& gray_buffer);
     cv::Rect computeTrackingRoi(const std::vector<cv::Point2f>& points, const cv::Size& frame_size, int padding) const;
     Eigen::Matrix3d R_cam2car;
+    // 相机光心在机体坐标系(前-右-下)下的位置, 单位 m。
+    // 与外参 yaml 的 t_n_b 一一对应, 读出来直接用, 不做任何符号转换。
+    // 投影公式里以减法出现: point_cam = R_b_c * (body_point - T_cam2car),
+    // 即把目标从"相对机体原点"换算成"相对相机光心"。符号只在公式里出现这一次。
+    // 等价关系(供对照 BA/Kalibr 的输出): T_cam2car = t_ic = -R_cam2car * t_ci。
+    // 文件里没有 t_n_b 时保留这里的默认值。
+    Eigen::Vector3d T_cam2car{0.4721, 0.0004, -0.1639};
     GeoPoint_AR home_;
     //内参和畸变系数
     cv::Mat Kmat_;
