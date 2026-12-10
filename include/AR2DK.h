@@ -67,12 +67,12 @@ public:
     int get_lat_lon(const imu_information_AR& in_IMUcurrent,double in_distance_m,std::vector<Point2f>& out_pixel_points);
 
     /********************************************************************************
-    *函数描述： 根据传入的经纬度，计算home点周围地面正方形四个角点和中心点的图像像素坐标
+    *函数描述： 根据传入的经纬度，计算home点周围地面正方形四个角点的图像像素坐标
     *函数参数：
             in_IMUcurrent：当前位置imu的信息
             side_length_m：地面正方形边长，单位为米
             out_pixel_points：固定按地理方向输出，不随相机姿态重排：
-                             [0]西北，[1]东北，[2]东南，[3]西南，[4]中心
+                             [0]西北，[1]东北，[2]东南，[3]西南
     *函数返回值： 成功返回1，失败返回0
     *********************************************************************************/
     int get_lat_lon_4points(const imu_information_AR& in_IMUcurrent,

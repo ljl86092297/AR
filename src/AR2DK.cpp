@@ -312,8 +312,8 @@ int AR2DK::get_lat_lon_4points(const imu_information_AR& imu,
                                  double side_length_m,
                                  vector<Point2f>& out_pixel_points)
 {
-    // 返回值始终保持固定的地理顺序：NW、NE、SE、SW、Center。
-    out_pixel_points.assign(5, Point2f(-1.f, -1.f));
+    // 返回值始终保持固定的地理顺序：NW、NE、SE、SW。
+    out_pixel_points.assign(4, Point2f(-1.f, -1.f));
     if (!std::isfinite(side_length_m) || side_length_m <= 0.0 ||
         !std::isfinite(imu.roll) || !std::isfinite(imu.pitch) || !std::isfinite(imu.yaw) ||
         !std::isfinite(home_.lat) || !std::isfinite(home_.lon) || !std::isfinite(home_.h) ||
@@ -340,13 +340,12 @@ int AR2DK::get_lat_lon_4points(const imu_information_AR& imu,
         std::max(0.01, std::cos(center_lat * M_PI / 180.0));
     const double delta_lon = half_m / lon_scale;
 
-    // NW、NE、SE、SW、Center；所有点同高，因此贴图位于地面平面。
-    const std::array<GeoPoint_AR, 5> targets = {{
+    // NW、NE、SE、SW；所有点同高，因此贴图位于地面平面。
+    const std::array<GeoPoint_AR, 4> targets = {{
         {center_lat + delta_lat, center_lon - delta_lon, center_alt},
         {center_lat + delta_lat, center_lon + delta_lon, center_alt},
         {center_lat - delta_lat, center_lon + delta_lon, center_alt},
-        {center_lat - delta_lat, center_lon - delta_lon, center_alt},
-        {center_lat,             center_lon,             center_alt}
+        {center_lat - delta_lat, center_lon - delta_lon, center_alt}
     }};
 
     const double ref_lat = imu.lat / 1e7;
