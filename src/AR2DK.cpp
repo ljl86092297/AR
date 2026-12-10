@@ -382,7 +382,12 @@ int AR2DK::get_lat_lon_4points(const imu_information_AR& imu,
         return 0;
     }
     for (size_t i = 0; i < projected.size(); ++i) {
-        out_pixel_points[valid_indices[i]] = projected[i];
+        const Point2f& pixel = projected[i];
+        if (std::isfinite(pixel.x) && std::isfinite(pixel.y) &&
+            pixel.x >= 0.f && pixel.x < imgw &&
+            pixel.y >= 0.f && pixel.y < imgh) {
+            out_pixel_points[valid_indices[i]] = pixel;
+        }
     }
     return 1;
 }
